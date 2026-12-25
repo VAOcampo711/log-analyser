@@ -1,33 +1,71 @@
 package com.vinceocampo.logs;
 
+import picocli.CommandLine;
+import picocli.CommandLine.Command;
+import picocli.CommandLine.Model.CommandSpec;
+import picocli.CommandLine.Option;
+import picocli.CommandLine.ParameterException;
+import picocli.CommandLine.Parameters;
+import picocli.CommandLine.Spec;
+
 import java.io.IOException;
-import java.nio.file.Files;
+import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Optional;
-import java.util.stream.Stream;
+import java.util.concurrent.Callable;
 
-public class Main {
+@Command(name = "log-analyser", mixinStandardHelpOptions = true, version = "log-analyser 1.0",
+        description = "Reports the error rate, slowest paths and traffic by hour of log files.")
+public class Main implements Callable<Integer> {
 
-    public static void main(String[] args) throws IOException {
-        if (args.length != 1) {
-            System.err.println("Usage: log-analyser <path-to-log-file>");
-            System.exit(1);
+    @Parameters(arity = "1..*", paramLabel = "FILE", description = "Log files to analyse together.")
+    private List<Path> files;
+
+    @Option(names = "--top", paramLabel = "N", defaultValue = "3",
+            description = "How many of the slowest paths to show (default: ${DEFAULT-VALUE}).")
+    private int top;
+
+    @Option(names = "--level", paramLabel = "LEVEL",
+            description = "Only analyse entries with this level, such as ERROR.")
+    private String level;
+
+    @Spec
+    private CommandSpec spec;
+
+    public static void main(String[] args) {
+        System.exit(new CommandLine(new Main()).execute(args));
+    }
+
+    @Override
+    public Integer call() throws InterruptedException {
+        if (top < 1) {
+            throw new ParameterException(spec.commandLine(), "--top must be 1 or more");
         }
 
-        LogParser parser = new LogParser();
         List<LogEntry> entries;
-        try (Stream<String> lines = Files.lines(Path.of(args[0]))) {
-            entries = lines.map(parser::parse)
-                    .flatMap(Optional::stream)
-                    .toList();
+        try {
+            entries = new LogReader().readAll(files);
+        } catch (IOException e) {
+            spec.commandLine().getErr().println(e.getMessage());
+            return 1;
+        }
+        if (level != null) {
+            entries = entries.stream().filter(entry -> entry.level().equalsIgnoreCase(level)).toList();
         }
 
+        printReport(entries, spec.commandLine().getOut());
+        return 0;
+    }
+
+    private void printReport(List<LogEntry> entries, PrintWriter out) {
         LogAnalyser analyser = new LogAnalyser();
-        System.out.printf("Entries:    %d%n", entries.size());
-        System.out.printf("Error rate: %.1f%%%n", analyser.errorRate(entries) * 100);
-        System.out.println("Slowest paths:");
-        analyser.slowestPaths(entries, 3).forEach(e ->
-                System.out.printf("  %-20s %.0f ms%n", e.getKey(), e.getValue()));
+        out.printf("Entries:    %d%n", entries.size());
+        out.printf("Error rate: %.1f%%%n", analyser.errorRate(entries) * 100);
+        out.println("Slowest paths:");
+        analyser.slowestPaths(entries, top).forEach(e ->
+                out.printf("  %-20s %.0f ms%n", e.getKey(), e.getValue()));
+        out.println("Traffic by hour:");
+        analyser.trafficByHour(entries).forEach((hour, count) ->
+                out.printf("  %-20s %d%n", hour, count));
     }
 }

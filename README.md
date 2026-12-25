@@ -1,6 +1,6 @@
 # Log analyser
 
-A command-line tool that reads a log file and reports its error rate and slowest endpoints. Plain Java 25, no framework.
+A command-line tool that reads one or more log files and reports their error rate, slowest endpoints and traffic by hour. Plain Java 25 with [picocli](https://picocli.info/) for the command-line options, no framework.
 
 ## Log format
 
@@ -16,10 +16,10 @@ Needs JDK 25 and Maven.
 
 ```bash
 mvn package
-java -cp target/classes com.vinceocampo.logs.Main sample.log
+java -jar target/log-analyser-1.0-SNAPSHOT.jar sample.log
 ```
 
-Output for `sample.log`:
+Output:
 
 ```text
 Entries:    6
@@ -28,10 +28,37 @@ Slowest paths:
   /api/companies       532 ms
   /api/search          159 ms
   /api/companies/42    146 ms
+Traffic by hour:
+  2026-10-08T09:00:00Z 6
 ```
+
+The error rate is the share of requests with a status of 500 or above. Hours are in UTC.
+
+### Options
+
+| Option | What it does |
+| --- | --- |
+| `FILE...` | One or more log files, analysed together and read in parallel on virtual threads |
+| `--top N` | How many of the slowest paths to show (default 3) |
+| `--level LEVEL` | Only analyse entries with this level, such as `ERROR` |
+| `--help` | Show all options |
 
 ## Test it
 
 ```bash
 mvn test
+```
+
+## Performance
+
+Measured on an Apple M3 with generated files of a million lines (49 MB) each:
+
+- One file takes about 1.3 seconds, including JVM startup.
+- Reading four files takes about 1.4 seconds in parallel, compared with 3.8 seconds one at a time.
+
+To generate a file and time it yourself:
+
+```bash
+java src/test/java/com/vinceocampo/logs/LogGenerator.java target/large.log 1000000
+time java -jar target/log-analyser-1.0-SNAPSHOT.jar target/large.log
 ```
