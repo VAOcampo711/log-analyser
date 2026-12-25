@@ -19,7 +19,23 @@ public class LogGenerator {
             System.exit(1);
         }
         Path file = Path.of(args[0]);
-        int lineCount = Integer.parseInt(args[1]);
+        int lineCount;
+        try {
+            lineCount = Integer.parseInt(args[1]);
+        } catch (NumberFormatException e) {
+            System.err.println("Line count must be a positive integer: " + args[1]);
+            System.exit(1);
+            return;
+        }
+        if (lineCount < 1) {
+            System.err.println("Line count must be 1 or more: " + lineCount);
+            System.exit(1);
+        }
+
+        Path parent = file.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
 
         Random random = new Random(42); // Fixed seed, so every run writes the same file
         Instant start = Instant.parse("2026-10-08T00:00:00Z");

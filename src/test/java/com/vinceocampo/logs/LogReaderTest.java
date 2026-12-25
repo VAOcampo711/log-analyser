@@ -6,7 +6,9 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -39,6 +41,14 @@ class LogReaderTest {
     }
 
     @Test
+    void handlesEmptyFileListAndEmptyFile() throws Exception {
+        Path empty = write("empty.log", "");
+
+        assertEquals(List.of(), reader.readAll(List.of()));
+        assertEquals(List.of(), reader.readAll(List.of(empty)));
+    }
+
+    @Test
     void namesTheFileItCouldNotRead() throws Exception {
         Path good = write("good.log", "2026-10-08T09:00:00Z INFO GET /a 200 10");
         Path missing = dir.resolve("missing.log");
@@ -46,6 +56,9 @@ class LogReaderTest {
         IOException e = assertThrows(IOException.class, () -> reader.readAll(List.of(good, missing)));
 
         assertTrue(e.getMessage().contains("missing.log"), e.getMessage());
+        assertFalse(e.getCause() instanceof IOException cause
+                && cause.getMessage() != null
+                && cause.getMessage().startsWith("Could not read"), "IOException should not be double-wrapped");
     }
 
     @Test
@@ -55,6 +68,47 @@ class LogReaderTest {
         IOException e = assertThrows(IOException.class, () -> reader.readAll(List.of(binary)));
 
         assertTrue(e.getMessage().contains("binary.log"), e.getMessage());
+    }
+
+    @Test
+    void reportsClearDetailWhenPathIsADirectory() {
+        IOException e = assertThrows(IOException.class, () -> reader.readAll(List.of(dir)));
+
+        assertTrue(e.getMessage().contains(dir.toString()), e.getMessage());
+        assertTrue(e.getMessage().contains("Is a directory"), e.getMessage());
+    }
+
+    @Test
+    void propagatesRuntimeExceptionsWithoutWrappingAsIOException() throws Exception {
+        Path file = write("ok.log", "2026-10-08T09:00:00Z INFO GET /a 200 10");
+
+        assertThrows(IllegalStateException.class, () ->
+                reader.collect(List.of(file), _ -> {
+                    throw new IllegalStateException("unexpected bug");
+                }, Collectors.toList()));
+    }
+
+    @Test
+    void streamsWithBoundedConcurrencyAndTracksParsedAndSkippedCounts() throws Exception {
+        LogReader throttled = new LogReader(2);
+        List<Path> files = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            files.add(write("part-" + i + ".log", """
+                    2026-10-08T09:00:00Z INFO GET /info-%d 200 10
+                    2026-10-08T09:01:00Z ERROR GET /err-%d 500 50
+                    malformed line
+                       
+                    """.formatted(i, i)));
+        }
+
+        LogReader.CollectionResult<List<String>> collected = throttled.collect(
+                files,
+                entry -> entry.level().equals("ERROR"),
+                Collectors.mapping(LogEntry::path, Collectors.toList()));
+
+        assertEquals(12L, collected.parsedEntries());
+        assertEquals(6L, collected.skippedLines());
+        assertEquals(List.of("/err-0", "/err-1", "/err-2", "/err-3", "/err-4", "/err-5"), collected.result());
     }
 
     private Path write(String name, String content) throws IOException {

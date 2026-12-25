@@ -12,7 +12,9 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.Callable;
+import java.util.function.Predicate;
 
 @Command(name = "log-analyser", mixinStandardHelpOptions = true, version = "log-analyser 1.0",
         description = "Reports the error rate, slowest paths and traffic by hour of log files.")
@@ -37,35 +39,55 @@ public class Main implements Callable<Integer> {
     }
 
     @Override
-    public Integer call() throws InterruptedException {
+    public Integer call() {
         if (top < 1) {
             throw new ParameterException(spec.commandLine(), "--top must be 1 or more");
         }
+        if (level != null && level.isBlank()) {
+            throw new ParameterException(spec.commandLine(), "--level must not be blank");
+        }
 
-        List<LogEntry> entries;
+        Predicate<LogEntry> filter = level == null
+                ? _ -> true
+                : entry -> entry.level().equalsIgnoreCase(level.trim());
+
+        LogAnalyser analyser = new LogAnalyser();
+        LogReader.CollectionResult<LogAnalyser.Report> readResult;
         try {
-            entries = new LogReader().readAll(files);
+            readResult = new LogReader().collect(files, filter, analyser.collector(top));
         } catch (IOException e) {
             spec.commandLine().getErr().println(e.getMessage());
             return 1;
-        }
-        if (level != null) {
-            entries = entries.stream().filter(entry -> entry.level().equalsIgnoreCase(level)).toList();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            spec.commandLine().getErr().println("Interrupted while reading log files");
+            return 130;
         }
 
-        printReport(entries, spec.commandLine().getOut());
+        if (readResult.parsedEntries() == 0 && readResult.skippedLines() > 0) {
+            spec.commandLine().getErr().printf(Locale.ROOT,
+                    "Warning: skipped %d malformed line(s); no valid log entries found%n",
+                    readResult.skippedLines());
+        }
+
+        printReport(readResult.result(), spec.commandLine().getOut());
         return 0;
     }
 
-    private void printReport(List<LogEntry> entries, PrintWriter out) {
-        LogAnalyser analyser = new LogAnalyser();
-        out.printf("Entries:    %d%n", entries.size());
-        out.printf("Error rate: %.1f%%%n", analyser.errorRate(entries) * 100);
+    private void printReport(LogAnalyser.Report report, PrintWriter out) {
+        out.printf(Locale.ROOT, "Entries:    %d%n", report.entries());
+        out.printf(Locale.ROOT, "Error rate: %.1f%%%n", report.errorRate() * 100);
         out.println("Slowest paths:");
-        analyser.slowestPaths(entries, top).forEach(e ->
-                out.printf("  %-20s %.0f ms%n", e.getKey(), e.getValue()));
+        int maxPathLength = report.slowestPaths().stream()
+                .mapToInt(p -> p.path().length())
+                .max()
+                .orElse(20);
+        int pathWidth = Math.max(20, maxPathLength);
+        String pathFormat = "  %-" + pathWidth + "s %.0f ms%n";
+        report.slowestPaths().forEach(p ->
+                out.printf(Locale.ROOT, pathFormat, p.path(), p.averageDurationMs()));
         out.println("Traffic by hour:");
-        analyser.trafficByHour(entries).forEach((hour, count) ->
-                out.printf("  %-20s %d%n", hour, count));
+        report.trafficByHour().forEach((hour, count) ->
+                out.printf(Locale.ROOT, "  %-20s %d%n", hour, count));
     }
 }
