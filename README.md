@@ -51,10 +51,10 @@ mvn test
 
 ## Performance
 
-Measured on an Apple M3 with generated files of a million lines (49 MB) each:
+Measured on a 4-core Linux VM (Intel Xeon, 2.3 GHz) with generated files of a million lines (49 MB) each:
 
 - One file takes about 1.3 seconds, including JVM startup.
-- Reading four files takes about 1.4 seconds in parallel, compared with 3.8 seconds one at a time.
+- Four files take about 2.4 seconds in parallel, compared with 3.6 seconds on a single thread.
 
 To generate a file and time it yourself:
 
