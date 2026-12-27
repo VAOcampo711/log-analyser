@@ -62,3 +62,7 @@ To generate a file and time it yourself:
 java src/test/java/com/vinceocampo/logs/LogGenerator.java target/large.log 1000000
 time java -jar target/log-analyser-1.0-SNAPSHOT.jar target/large.log
 ```
+
+## Licence
+
+[MIT](LICENSE)
