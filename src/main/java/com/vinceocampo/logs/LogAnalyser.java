@@ -72,7 +72,7 @@ public class LogAnalyser {
 
         void add(long durationMs) {
             count++;
-            addCompensated(durationMs);
+            addCompensated((double) durationMs);
         }
 
         void merge(PathStats other) {

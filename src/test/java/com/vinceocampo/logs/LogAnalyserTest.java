@@ -145,14 +145,18 @@ class LogAnalyserTest {
         mutableTraffic.clear();
         assertEquals(1, report.slowestPaths().size());
         assertEquals(1, report.trafficByHour().size());
-        assertThrows(UnsupportedOperationException.class,
-                () -> report.slowestPaths().add(new PathLatency("/b", 20.0)));
-        assertThrows(UnsupportedOperationException.class,
-                () -> report.trafficByHour().put(Instant.parse("2026-10-08T10:00:00Z"), 2L));
-        assertThrows(IllegalArgumentException.class,
-                () -> new LogAnalyser.Report(-1L, 0.0, List.of(), new TreeMap<>()));
-        assertThrows(IllegalArgumentException.class,
-                () -> new LogAnalyser.Report(1L, 1.5, List.of(), new TreeMap<>()));
+
+        List<PathLatency> reportSlowest = report.slowestPaths();
+        PathLatency extraPath = new PathLatency("/b", 20.0);
+        assertThrows(UnsupportedOperationException.class, () -> reportSlowest.add(extraPath));
+        SortedMap<Instant, Long> reportTraffic = report.trafficByHour();
+        Instant extraHour = Instant.parse("2026-10-08T10:00:00Z");
+        assertThrows(UnsupportedOperationException.class, () -> reportTraffic.put(extraHour, 2L));
+
+        List<PathLatency> noPaths = List.of();
+        SortedMap<Instant, Long> noTraffic = new TreeMap<>();
+        assertThrows(IllegalArgumentException.class, () -> new LogAnalyser.Report(-1L, 0.0, noPaths, noTraffic));
+        assertThrows(IllegalArgumentException.class, () -> new LogAnalyser.Report(1L, 1.5, noPaths, noTraffic));
     }
 
     private LogAnalyser.Report analyse(List<LogEntry> entries, int slowestLimit) {

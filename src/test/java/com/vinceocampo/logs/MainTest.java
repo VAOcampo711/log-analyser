@@ -163,15 +163,8 @@ class MainTest {
             }
         };
 
-        out.getBuffer().setLength(0);
-        err.getBuffer().setLength(0);
         try {
-            int exitCode = new CommandLine(new Main(interruptingReader))
-                    .setOut(new PrintWriter(out, true))
-                    .setErr(new PrintWriter(err, true))
-                    .execute(log);
-
-            assertEquals(130, exitCode);
+            assertEquals(130, run(new Main(interruptingReader), log));
             assertTrue(Thread.currentThread().isInterrupted());
             assertEquals("Interrupted while reading log files" + System.lineSeparator(), err.toString());
             assertEquals("", out.toString());
@@ -216,9 +209,13 @@ class MainTest {
     }
 
     private int run(String... args) {
+        return run(new Main(), args);
+    }
+
+    private int run(Main main, String... args) {
         out.getBuffer().setLength(0);
         err.getBuffer().setLength(0);
-        return new CommandLine(new Main())
+        return new CommandLine(main)
                 .setOut(new PrintWriter(out, true))
                 .setErr(new PrintWriter(err, true))
                 .execute(args);

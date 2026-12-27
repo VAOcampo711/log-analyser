@@ -112,6 +112,11 @@ public class LogReader {
             }
         }
 
+        return combine(chunks, collector);
+    }
+
+    private static <A, R> CollectionResult<R> combine(
+            List<IndexedChunk<A>> chunks, Collector<LogEntry, A, R> collector) {
         A combined;
         long parsedEntries = 0;
         long skippedLines = 0;

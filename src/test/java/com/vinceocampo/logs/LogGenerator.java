@@ -22,7 +22,7 @@ public class LogGenerator {
         int lineCount;
         try {
             lineCount = Integer.parseInt(args[1]);
-        } catch (NumberFormatException e) {
+        } catch (NumberFormatException _) {
             System.err.println("Line count must be a positive integer: " + args[1]);
             System.exit(1);
             return;

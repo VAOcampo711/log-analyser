@@ -34,7 +34,7 @@ public class LogParser {
                     path,
                     Integer.parseInt(parts[4]),
                     Long.parseLong(parts[5])));
-        } catch (DateTimeParseException | IllegalArgumentException e) {
+        } catch (DateTimeParseException | IllegalArgumentException _) {
             return Optional.empty();
         }
     }

@@ -72,7 +72,7 @@ public class Main implements Callable<Integer> {
         } catch (IOException e) {
             spec.commandLine().getErr().println(e.getMessage());
             return 1;
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
             spec.commandLine().getErr().println("Interrupted while reading log files");
             return 130;
