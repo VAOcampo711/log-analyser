@@ -10,7 +10,10 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Locale;
+import java.util.function.Predicate;
+import java.util.stream.Collector;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -129,6 +132,63 @@ class MainTest {
         assertEquals(0, run(mixed.toString()));
         assertTrue(out.toString().contains("Entries:    1"), out.toString());
         assertEquals("Warning: skipped 2 malformed line(s)" + System.lineSeparator(), err.toString());
+    }
+
+    @Test
+    void breaksDownSkippedLinesByFileWhenAnalysingMultipleFiles() throws IOException {
+        Path badOne = Files.writeString(dir.resolve("bad1.log"), """
+                bad line 1
+                bad line 2
+                2026-10-08T09:00:00Z INFO GET /ok 200 10
+                """);
+        Path badTwo = Files.writeString(dir.resolve("bad2.log"), """
+                bad line 3
+                """);
+
+        assertEquals(0, run(log, badOne.toString(), badTwo.toString()));
+        assertTrue(out.toString().contains("Entries:    4"), out.toString());
+        assertEquals(
+                "Warning: skipped 3 malformed line(s) (" + badOne + ": 2, " + badTwo + ": 1)" + System.lineSeparator(),
+                err.toString());
+    }
+
+    @Test
+    void handlesInterruptionCleanlyAndRestoresInterruptFlag() {
+        LogReader interruptingReader = new LogReader() {
+            @Override
+            public <A, R> CollectionResult<R> collect(
+                    List<Path> files, Predicate<LogEntry> filter, Collector<LogEntry, A, R> collector)
+                    throws InterruptedException {
+                throw new InterruptedException("simulated interrupt");
+            }
+        };
+
+        out.getBuffer().setLength(0);
+        err.getBuffer().setLength(0);
+        try {
+            int exitCode = new CommandLine(new Main(interruptingReader))
+                    .setOut(new PrintWriter(out, true))
+                    .setErr(new PrintWriter(err, true))
+                    .execute(log);
+
+            assertEquals(130, exitCode);
+            assertTrue(Thread.currentThread().isInterrupted());
+            assertEquals("Interrupted while reading log files" + System.lineSeparator(), err.toString());
+            assertEquals("", out.toString());
+        } finally {
+            Thread.interrupted(); // Clear interrupt flag for subsequent JUnit tests
+        }
+    }
+
+    @Test
+    void supportsHelpAndVersionOptions() {
+        assertEquals(0, run("--help"));
+        assertTrue(out.toString().contains("Usage: log-analyser"), out.toString());
+        assertEquals("", err.toString());
+
+        assertEquals(0, run("--version"));
+        assertTrue(out.toString().startsWith("log-analyser "), out.toString());
+        assertEquals("", err.toString());
     }
 
     @Test

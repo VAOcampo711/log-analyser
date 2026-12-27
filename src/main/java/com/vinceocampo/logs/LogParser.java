@@ -7,35 +7,40 @@ import java.util.regex.Pattern;
 
 public class LogParser {
 
-    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+    private static final Pattern WHITESPACE =
+            Pattern.compile("\\s+", Pattern.UNICODE_CHARACTER_CLASS);
 
     public Optional<LogEntry> parse(String line) {
         if (line == null) {
             return Optional.empty();
         }
-        String trimmed = line.trim();
-        if (trimmed.isEmpty()) {
+        String stripped = line.strip();
+        if (stripped.isEmpty()) {
             return Optional.empty();
         }
-        String[] parts = WHITESPACE.split(trimmed, 7);
+        String[] parts = WHITESPACE.split(stripped, 7);
         if (parts.length != 6) {
             return Optional.empty();
         }
+        String path = stripQuery(parts[3]);
+        if (path.isEmpty()) {
+            return Optional.empty();
+        }
         try {
-            int status = Integer.parseInt(parts[4]);
-            long durationMs = Long.parseLong(parts[5]);
-            if (status < 100 || status > 599 || durationMs < 0) {
-                return Optional.empty();
-            }
             return Optional.of(new LogEntry(
                     Instant.parse(parts[0]),
                     parts[1],
                     parts[2],
-                    parts[3],
-                    status,
-                    durationMs));
-        } catch (DateTimeParseException | NumberFormatException e) {
+                    path,
+                    Integer.parseInt(parts[4]),
+                    Long.parseLong(parts[5])));
+        } catch (DateTimeParseException | IllegalArgumentException e) {
             return Optional.empty();
         }
+    }
+
+    static String stripQuery(String path) {
+        int queryStart = path.indexOf('?');
+        return queryStart >= 0 ? path.substring(0, queryStart) : path;
     }
 }

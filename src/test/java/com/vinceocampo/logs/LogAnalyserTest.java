@@ -4,8 +4,12 @@ import com.vinceocampo.logs.LogAnalyser.PathLatency;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.SortedMap;
+import java.util.TreeMap;
+import java.util.stream.Collector;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -100,6 +104,55 @@ class LogAnalyserTest {
         assertEquals(
                 Map.of(Instant.parse("2026-10-08T09:00:00Z"), 2L, Instant.parse("2026-10-08T10:00:00Z"), 2L),
                 report.trafficByHour());
+    }
+
+    @Test
+    void groupsPathsIgnoringQueryStrings() {
+        List<LogEntry> entries = List.of(
+                entry("/api/search?q=alpha", 200, 100),
+                entry("/api/search?q=beta&page=2", 200, 300));
+
+        assertEquals(List.of(new PathLatency("/api/search", 200.0)), analyse(entries, 3).slowestPaths());
+    }
+
+    @Test
+    void doesNotOverflowWhenSummingExtremeDurations() {
+        List<LogEntry> entries = List.of(
+                entry("/huge", 200, Long.MAX_VALUE),
+                entry("/huge", 200, Long.MAX_VALUE),
+                entry("/fast", 200, 10));
+
+        List<PathLatency> slowest = analyse(entries, 2).slowestPaths();
+        assertEquals("/huge", slowest.getFirst().path());
+        assertTrue(slowest.getFirst().averageDurationMs() > 0, "Average duration overflowed to negative");
+        assertEquals((double) Long.MAX_VALUE, slowest.getFirst().averageDurationMs(), 1e3);
+    }
+
+    @Test
+    void declaresUnorderedCharacteristicAndValidatesReportRecords() {
+        assertTrue(analyser.collector(3).characteristics().contains(Collector.Characteristics.UNORDERED));
+
+        assertThrows(NullPointerException.class, () -> new PathLatency(null, 10.0));
+        assertThrows(IllegalArgumentException.class, () -> new PathLatency("  ", 10.0));
+        assertThrows(IllegalArgumentException.class, () -> new PathLatency("/a", -1.0));
+        assertThrows(IllegalArgumentException.class, () -> new PathLatency("/a", Double.NaN));
+
+        List<PathLatency> mutableSlowest = new ArrayList<>(List.of(new PathLatency("/a", 10.0)));
+        SortedMap<Instant, Long> mutableTraffic = new TreeMap<>(Map.of(Instant.parse("2026-10-08T09:00:00Z"), 1L));
+        LogAnalyser.Report report = new LogAnalyser.Report(1L, 0.0, mutableSlowest, mutableTraffic);
+
+        mutableSlowest.clear();
+        mutableTraffic.clear();
+        assertEquals(1, report.slowestPaths().size());
+        assertEquals(1, report.trafficByHour().size());
+        assertThrows(UnsupportedOperationException.class,
+                () -> report.slowestPaths().add(new PathLatency("/b", 20.0)));
+        assertThrows(UnsupportedOperationException.class,
+                () -> report.trafficByHour().put(Instant.parse("2026-10-08T10:00:00Z"), 2L));
+        assertThrows(IllegalArgumentException.class,
+                () -> new LogAnalyser.Report(-1L, 0.0, List.of(), new TreeMap<>()));
+        assertThrows(IllegalArgumentException.class,
+                () -> new LogAnalyser.Report(1L, 1.5, List.of(), new TreeMap<>()));
     }
 
     private LogAnalyser.Report analyse(List<LogEntry> entries, int slowestLimit) {

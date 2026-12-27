@@ -2,6 +2,7 @@ package com.vinceocampo.logs;
 
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.IVersionProvider;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.ParameterException;
@@ -13,10 +14,13 @@ import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
-@Command(name = "log-analyser", mixinStandardHelpOptions = true, version = "log-analyser 1.0",
+@Command(name = "log-analyser", mixinStandardHelpOptions = true,
+        versionProvider = Main.ManifestVersionProvider.class,
         description = "Reports the error rate, slowest paths and traffic by hour of log files.")
 public class Main implements Callable<Integer> {
 
@@ -33,6 +37,16 @@ public class Main implements Callable<Integer> {
 
     @Spec
     private CommandSpec spec;
+
+    private final LogReader reader;
+
+    public Main() {
+        this(new LogReader());
+    }
+
+    Main(LogReader reader) {
+        this.reader = Objects.requireNonNull(reader, "reader");
+    }
 
     public static void main(String[] args) {
         System.exit(new CommandLine(new Main()).execute(args));
@@ -54,7 +68,7 @@ public class Main implements Callable<Integer> {
         LogAnalyser analyser = new LogAnalyser();
         LogReader.CollectionResult<LogAnalyser.Report> readResult;
         try {
-            readResult = new LogReader().collect(files, filter, analyser.collector(top));
+            readResult = reader.collect(files, filter, analyser.collector(top));
         } catch (IOException e) {
             spec.commandLine().getErr().println(e.getMessage());
             return 1;
@@ -65,9 +79,15 @@ public class Main implements Callable<Integer> {
         }
 
         if (readResult.skippedLines() > 0) {
-            spec.commandLine().getErr().printf(Locale.ROOT, "Warning: skipped %d malformed line(s)%s%n",
-                    readResult.skippedLines(),
-                    readResult.parsedEntries() == 0 ? "; no valid log entries found" : "");
+            String perFileDetail = files.size() > 1
+                    ? " (" + readResult.skippedFiles().stream()
+                            .map(sf -> sf.file() + ": " + sf.skippedLines())
+                            .collect(Collectors.joining(", ")) + ")"
+                    : "";
+            String noValidDetail = readResult.parsedEntries() == 0 ? "; no valid log entries found" : "";
+            spec.commandLine().getErr().printf(Locale.ROOT,
+                    "Warning: skipped %d malformed line(s)%s%s%n",
+                    readResult.skippedLines(), perFileDetail, noValidDetail);
         }
 
         printReport(readResult.result(), spec.commandLine().getOut());
@@ -89,5 +109,13 @@ public class Main implements Callable<Integer> {
         out.println("Traffic by hour:");
         report.trafficByHour().forEach((hour, count) ->
                 out.printf(Locale.ROOT, "  %-20s %d%n", hour, count));
+    }
+
+    static final class ManifestVersionProvider implements IVersionProvider {
+        @Override
+        public String[] getVersion() {
+            String version = Main.class.getPackage().getImplementationVersion();
+            return new String[]{"log-analyser " + (version != null ? version : "1.0-SNAPSHOT")};
+        }
     }
 }

@@ -25,9 +25,27 @@ public class LogReader {
 
     private static final int DEFAULT_MAX_CONCURRENT_FILES = 64;
 
-    public record CollectionResult<R>(R result, long parsedEntries, long skippedLines) {}
+    public record SkippedFile(Path file, long skippedLines) {
+        public SkippedFile {
+            Objects.requireNonNull(file, "file");
+            if (skippedLines < 1) {
+                throw new IllegalArgumentException("skippedLines must be positive: " + skippedLines);
+            }
+        }
+    }
 
-    private record IndexedChunk<A>(int index, A accumulator, long parsedEntries, long skippedLines) {}
+    public record CollectionResult<R>(
+            R result,
+            long parsedEntries,
+            long skippedLines,
+            List<SkippedFile> skippedFiles) {
+        public CollectionResult {
+            Objects.requireNonNull(skippedFiles, "skippedFiles");
+            skippedFiles = List.copyOf(skippedFiles);
+        }
+    }
+
+    private record IndexedChunk<A>(int index, Path file, A accumulator, long parsedEntries, long skippedLines) {}
 
     private final LogParser parser = new LogParser();
     private final int maxConcurrentFiles;
@@ -54,20 +72,21 @@ public class LogReader {
         Objects.requireNonNull(files, "files");
         Objects.requireNonNull(filter, "filter");
         Objects.requireNonNull(collector, "collector");
+        List<Path> inputFiles = List.copyOf(files);
 
         Semaphore permits = new Semaphore(maxConcurrentFiles);
-        List<IndexedChunk<A>> chunks = new ArrayList<>(Collections.nCopies(files.size(), null));
+        List<IndexedChunk<A>> chunks = new ArrayList<>(Collections.nCopies(inputFiles.size(), null));
 
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
             ExecutorCompletionService<IndexedChunk<A>> completion = new ExecutorCompletionService<>(executor);
-            List<Future<IndexedChunk<A>>> futures = new ArrayList<>(files.size());
+            List<Future<IndexedChunk<A>>> futures = new ArrayList<>(inputFiles.size());
             try {
-                for (int i = 0; i < files.size(); i++) {
+                for (int i = 0; i < inputFiles.size(); i++) {
                     int index = i;
-                    Path file = files.get(i);
+                    Path file = inputFiles.get(i);
                     futures.add(completion.submit(() -> readAndAccumulate(index, file, filter, collector, permits)));
                 }
-                for (int i = 0; i < files.size(); i++) {
+                for (int i = 0; i < inputFiles.size(); i++) {
                     IndexedChunk<A> chunk = completion.take().get();
                     chunks.set(chunk.index(), chunk);
                 }
@@ -80,6 +99,9 @@ public class LogReader {
                 if (cause instanceof IOException io) {
                     throw io;
                 }
+                if (cause instanceof InterruptedException ie) {
+                    throw ie;
+                }
                 if (cause instanceof RuntimeException re) {
                     throw re;
                 }
@@ -90,19 +112,35 @@ public class LogReader {
             }
         }
 
-        A combined = collector.supplier().get();
-        var combiner = collector.combiner();
+        A combined;
         long parsedEntries = 0;
         long skippedLines = 0;
-        for (IndexedChunk<A> chunk : chunks) {
-            combined = combiner.apply(combined, chunk.accumulator());
-            parsedEntries += chunk.parsedEntries();
-            skippedLines += chunk.skippedLines();
+        List<SkippedFile> skippedFiles = new ArrayList<>();
+        if (chunks.isEmpty()) {
+            combined = collector.supplier().get();
+        } else {
+            IndexedChunk<A> first = chunks.getFirst();
+            combined = first.accumulator();
+            parsedEntries = first.parsedEntries();
+            skippedLines = first.skippedLines();
+            if (first.skippedLines() > 0) {
+                skippedFiles.add(new SkippedFile(first.file(), first.skippedLines()));
+            }
+            var combiner = collector.combiner();
+            for (int i = 1; i < chunks.size(); i++) {
+                IndexedChunk<A> chunk = chunks.get(i);
+                combined = combiner.apply(combined, chunk.accumulator());
+                parsedEntries += chunk.parsedEntries();
+                skippedLines += chunk.skippedLines();
+                if (chunk.skippedLines() > 0) {
+                    skippedFiles.add(new SkippedFile(chunk.file(), chunk.skippedLines()));
+                }
+            }
         }
         R result = collector.characteristics().contains(Collector.Characteristics.IDENTITY_FINISH)
                 ? castIdentity(combined)
                 : collector.finisher().apply(combined);
-        return new CollectionResult<>(result, parsedEntries, skippedLines);
+        return new CollectionResult<>(result, parsedEntries, skippedLines, skippedFiles);
     }
 
     @SuppressWarnings("unchecked")
@@ -128,8 +166,8 @@ public class LogReader {
                 long skipped = 0;
                 Iterator<String> iterator = lines.iterator();
                 while (iterator.hasNext()) {
-                    if (Thread.currentThread().isInterrupted()) {
-                        return new IndexedChunk<>(index, acc, parsed, skipped);
+                    if (Thread.interrupted()) {
+                        throw new InterruptedException("Interrupted while reading " + file);
                     }
                     String line = iterator.next();
                     if (line.isBlank()) {
@@ -145,7 +183,7 @@ public class LogReader {
                         }
                     }
                 }
-                return new IndexedChunk<>(index, acc, parsed, skipped);
+                return new IndexedChunk<>(index, file, acc, parsed, skipped);
             }
         } catch (UncheckedIOException e) {
             // Files.lines reads lazily, so an error partway through a file arrives unchecked

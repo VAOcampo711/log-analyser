@@ -28,15 +28,28 @@ class LogParserTest {
     }
 
     @Test
-    void trimsAndSplitsRunsOfWhitespace() {
+    void trimsAndSplitsRunsOfWhitespaceIncludingUnicodeSpaces() {
         Optional<LogEntry> entry =
-                parser.parse("  2026-10-08T09:15:02Z   INFO\tGET   /api/companies  200   0  ");
+                parser.parse("  \u30002026-10-08T09:15:02Z\u2000INFO\tGET   /api/companies  200   0\u3000  ");
 
         assertTrue(entry.isPresent());
         assertEquals("INFO", entry.get().level());
         assertEquals("GET", entry.get().method());
         assertEquals(0L, entry.get().durationMs());
         assertFalse(entry.get().isError());
+
+        // Unicode space between timestamp and GET is treated as whitespace (5 tokens), never crashing LogEntry
+        assertTrue(parser.parse("2026-10-08T09:15:02Z \u3000 GET /api/companies 200 123").isEmpty());
+        assertTrue(parser.parse("\u3000\u2000").isEmpty());
+    }
+
+    @Test
+    void stripsQueryStringFromPathAndRejectsEmptyPath() {
+        LogEntry entry = parser.parse("2026-10-08T09:16:11Z INFO GET /api/search?q=acme&page=2 200 312")
+                .orElseThrow();
+
+        assertEquals("/api/search", entry.path());
+        assertTrue(parser.parse("2026-10-08T09:16:11Z INFO GET ?q=acme 200 312").isEmpty());
     }
 
     @Test

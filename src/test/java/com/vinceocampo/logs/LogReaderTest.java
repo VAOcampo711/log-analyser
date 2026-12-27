@@ -7,7 +7,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -108,7 +112,67 @@ class LogReaderTest {
 
         assertEquals(12L, collected.parsedEntries());
         assertEquals(6L, collected.skippedLines());
+        assertEquals(6, collected.skippedFiles().size());
+        assertEquals(files.getFirst(), collected.skippedFiles().getFirst().file());
+        assertEquals(1L, collected.skippedFiles().getFirst().skippedLines());
         assertEquals(List.of("/err-0", "/err-1", "/err-2", "/err-3", "/err-4", "/err-5"), collected.result());
+    }
+
+    @Test
+    void validatesConstructorAndCollectArguments() {
+        assertThrows(IllegalArgumentException.class, () -> new LogReader(0));
+        assertThrows(IllegalArgumentException.class, () -> new LogReader(-5));
+        assertThrows(NullPointerException.class, () -> reader.collect(null, _ -> true, Collectors.toList()));
+        assertThrows(NullPointerException.class, () -> reader.collect(List.of(), null, Collectors.toList()));
+        assertThrows(NullPointerException.class, () -> reader.collect(List.of(), _ -> true, null));
+        assertThrows(NullPointerException.class,
+                () -> reader.collect(Arrays.asList((Path) null), _ -> true, Collectors.toList()));
+    }
+
+    @Test
+    void throwsInterruptedExceptionInsteadOfReturningPartialResults() throws Exception {
+        Path file = write("two-lines.log", """
+                2026-10-08T09:00:00Z INFO GET /first 200 10
+                2026-10-08T09:01:00Z INFO GET /second 200 10
+                """);
+
+        assertThrows(InterruptedException.class, () ->
+                reader.collect(List.of(file), _ -> {
+                    Thread.currentThread().interrupt();
+                    return true;
+                }, Collectors.toList()));
+    }
+
+    @Test
+    void cancelsInFlightSiblingWhenAnotherFileFails() throws Exception {
+        Path slow = write("slow.log", """
+                2026-10-08T09:00:00Z INFO GET /first 200 10
+                2026-10-08T09:01:00Z INFO GET /second 200 10
+                """);
+        Path missing = dir.resolve("missing.log");
+        CountDownLatch slowStarted = new CountDownLatch(1);
+        CountDownLatch slowInterrupted = new CountDownLatch(1);
+        AtomicBoolean sawInterrupt = new AtomicBoolean(false);
+
+        IOException thrown = assertThrows(IOException.class, () ->
+                reader.collect(List.of(slow, missing), _ -> {
+                    slowStarted.countDown();
+                    try {
+                        Thread.sleep(10_000);
+                    } catch (InterruptedException e) {
+                        sawInterrupt.set(true);
+                        Thread.currentThread().interrupt();
+                        slowInterrupted.countDown();
+                    }
+                    return true;
+                }, Collectors.toList()));
+
+        assertTrue(thrown.getMessage().contains("missing.log"), thrown.getMessage());
+        // If slow started before missing failed, it must have been interrupted promptly rather than sleeping 10s
+        if (slowStarted.getCount() == 0) {
+            assertTrue(slowInterrupted.await(2, TimeUnit.SECONDS));
+            assertTrue(sawInterrupt.get());
+        }
     }
 
     private List<LogEntry> readAll(List<Path> files) throws IOException, InterruptedException {

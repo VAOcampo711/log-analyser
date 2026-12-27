@@ -4,7 +4,7 @@ A command-line tool that reads one or more log files and reports their error rat
 
 ## Log format
 
-One request per line: timestamp, level, method, path, status code, duration in ms. Lines that don't match are skipped, with a warning that says how many.
+One request per line (UTF-8): timestamp, level, method, path, status code, duration in ms. Query strings (such as `?page=2`) are stripped so requests to the same path are grouped together. Lines that don't match are skipped, with a warning that says how many.
 
 ```text
 2026-10-08T09:15:02Z INFO GET /api/companies 200 123
@@ -32,7 +32,7 @@ Traffic by hour:
   2026-10-08T09:00:00Z 6
 ```
 
-The error rate is the share of requests with a status of 500 or above. Hours are in UTC.
+The error rate is the share of requests with a 5xx status (500–599). Hours are in UTC.
 
 ### Options
 
@@ -41,7 +41,7 @@ The error rate is the share of requests with a status of 500 or above. Hours are
 | `FILE...` | One or more log files, analysed together and read in parallel on virtual threads |
 | `--top N` | How many of the slowest paths to show (default 3) |
 | `--level LEVEL` | Only analyse entries with this level, such as `ERROR` |
-| `--help` | Show all options |
+| `--help`, `--version` | Show all options or the version |
 
 ## Test it
 
