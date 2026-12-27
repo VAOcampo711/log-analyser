@@ -118,6 +118,20 @@ class MainTest {
     }
 
     @Test
+    void warnsOnStderrWhenOnlySomeLinesAreSkipped() throws IOException {
+        Path mixed = Files.writeString(dir.resolve("mixed.log"), """
+                not a log line
+                2026-10-08T09:00:00Z INFO GET /a 200 10
+
+                another bad line
+                """);
+
+        assertEquals(0, run(mixed.toString()));
+        assertTrue(out.toString().contains("Entries:    1"), out.toString());
+        assertEquals("Warning: skipped 2 malformed line(s)" + System.lineSeparator(), err.toString());
+    }
+
+    @Test
     void rejectsBadUsage() {
         assertEquals(2, run());
         assertTrue(err.toString().contains("Missing required parameter"), err.toString());

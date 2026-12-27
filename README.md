@@ -4,7 +4,7 @@ A command-line tool that reads one or more log files and reports their error rat
 
 ## Log format
 
-One request per line: timestamp, level, method, path, status code, duration in ms. Lines that don't match are skipped.
+One request per line: timestamp, level, method, path, status code, duration in ms. Lines that don't match are skipped, with a warning that says how many.
 
 ```text
 2026-10-08T09:15:02Z INFO GET /api/companies 200 123

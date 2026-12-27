@@ -64,10 +64,10 @@ public class Main implements Callable<Integer> {
             return 130;
         }
 
-        if (readResult.parsedEntries() == 0 && readResult.skippedLines() > 0) {
-            spec.commandLine().getErr().printf(Locale.ROOT,
-                    "Warning: skipped %d malformed line(s); no valid log entries found%n",
-                    readResult.skippedLines());
+        if (readResult.skippedLines() > 0) {
+            spec.commandLine().getErr().printf(Locale.ROOT, "Warning: skipped %d malformed line(s)%s%n",
+                    readResult.skippedLines(),
+                    readResult.parsedEntries() == 0 ? "; no valid log entries found" : "");
         }
 
         printReport(readResult.result(), spec.commandLine().getOut());
