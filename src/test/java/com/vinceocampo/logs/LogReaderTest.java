@@ -24,7 +24,7 @@ class LogReaderTest {
         Path first = write("first.log", "2026-10-08T11:00:00Z INFO GET /first 200 10");
         Path second = write("second.log", "2026-10-08T09:00:00Z INFO GET /second 200 10");
 
-        List<String> paths = reader.readAll(List.of(first, second)).stream().map(LogEntry::path).toList();
+        List<String> paths = readAll(List.of(first, second)).stream().map(LogEntry::path).toList();
 
         assertEquals(List.of("/first", "/second"), paths);
     }
@@ -37,15 +37,15 @@ class LogReaderTest {
 
                 """);
 
-        assertEquals(1, reader.readAll(List.of(file)).size());
+        assertEquals(1, readAll(List.of(file)).size());
     }
 
     @Test
     void handlesEmptyFileListAndEmptyFile() throws Exception {
         Path empty = write("empty.log", "");
 
-        assertEquals(List.of(), reader.readAll(List.of()));
-        assertEquals(List.of(), reader.readAll(List.of(empty)));
+        assertEquals(List.of(), readAll(List.of()));
+        assertEquals(List.of(), readAll(List.of(empty)));
     }
 
     @Test
@@ -53,7 +53,7 @@ class LogReaderTest {
         Path good = write("good.log", "2026-10-08T09:00:00Z INFO GET /a 200 10");
         Path missing = dir.resolve("missing.log");
 
-        IOException e = assertThrows(IOException.class, () -> reader.readAll(List.of(good, missing)));
+        IOException e = assertThrows(IOException.class, () -> readAll(List.of(good, missing)));
 
         assertTrue(e.getMessage().contains("missing.log"), e.getMessage());
         assertFalse(e.getCause() instanceof IOException cause
@@ -65,14 +65,14 @@ class LogReaderTest {
     void namesTheFileWhenItsContentIsNotText() throws Exception {
         Path binary = Files.write(dir.resolve("binary.log"), new byte[]{(byte) 0xff, (byte) 0xfe, '\n'});
 
-        IOException e = assertThrows(IOException.class, () -> reader.readAll(List.of(binary)));
+        IOException e = assertThrows(IOException.class, () -> readAll(List.of(binary)));
 
         assertTrue(e.getMessage().contains("binary.log"), e.getMessage());
     }
 
     @Test
     void reportsClearDetailWhenPathIsADirectory() {
-        IOException e = assertThrows(IOException.class, () -> reader.readAll(List.of(dir)));
+        IOException e = assertThrows(IOException.class, () -> readAll(List.of(dir)));
 
         assertTrue(e.getMessage().contains(dir.toString()), e.getMessage());
         assertTrue(e.getMessage().contains("Is a directory"), e.getMessage());
@@ -109,6 +109,10 @@ class LogReaderTest {
         assertEquals(12L, collected.parsedEntries());
         assertEquals(6L, collected.skippedLines());
         assertEquals(List.of("/err-0", "/err-1", "/err-2", "/err-3", "/err-4", "/err-5"), collected.result());
+    }
+
+    private List<LogEntry> readAll(List<Path> files) throws IOException, InterruptedException {
+        return reader.collect(files, _ -> true, Collectors.toList()).result();
     }
 
     private Path write(String name, String content) throws IOException {

@@ -43,19 +43,6 @@ public class LogReader {
         this.maxConcurrentFiles = maxConcurrentFiles;
     }
 
-    /** Reads each file on its own virtual thread. Entries come back in the order the files were given. */
-    public List<LogEntry> readAll(List<Path> files) throws IOException, InterruptedException {
-        Collector<LogEntry, List<LogEntry>, List<LogEntry>> toUnmodifiableList = Collector.of(
-                ArrayList::new,
-                List::add,
-                (left, right) -> {
-                    left.addAll(right);
-                    return left;
-                },
-                Collections::unmodifiableList);
-        return collect(files, _ -> true, toUnmodifiableList).result();
-    }
-
     /**
      * Streams each file on a virtual thread (bounded by {@code maxConcurrentFiles}), filtering and accumulating
      * entries on the fly without retaining all lines in memory. Chunks are combined in the order {@code files} were given.
