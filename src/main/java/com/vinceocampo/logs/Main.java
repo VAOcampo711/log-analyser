@@ -115,7 +115,7 @@ public class Main implements Callable<Integer> {
         @Override
         public String[] getVersion() {
             String version = Main.class.getPackage().getImplementationVersion();
-            return new String[]{"log-analyser " + (version != null ? version : "1.0-SNAPSHOT")};
+            return new String[]{"log-analyser " + (version != null ? version : "dev")};
         }
     }
 }
